@@ -6,11 +6,15 @@ import { BackInReel3, REEL3_FRAMES } from "./Reel3";
 import { BenReel, BEN_FRAMES } from "./Ben";
 import { BackInReel4, REEL4_FRAMES } from "./Reel4";
 import { ProReel, PRO_FRAMES } from "./Pro";
+import { FounderClip, founderMetadata } from "./Founder";
+import { SlideFacts, slidesDefaults, slidesMetadata } from "./Slides";
 
 export const FPS = 30;
 
 export const Root: React.FC = () => (
   <>
+  <Composition id="FounderClip" component={FounderClip} calculateMetadata={founderMetadata} durationInFrames={300} fps={FPS} width={1080} height={1920} defaultProps={{ hook: "", outro: true }} />
+  <Composition id="SlideFacts" component={SlideFacts} calculateMetadata={slidesMetadata} durationInFrames={300} fps={FPS} width={1080} height={1920} defaultProps={slidesDefaults} />
   <Composition id="ProA" component={ProReel} durationInFrames={PRO_FRAMES} fps={FPS} width={1080} height={1920} defaultProps={{ look: "A" as const, bgm: true }} />
   <Composition id="ProB" component={ProReel} durationInFrames={PRO_FRAMES} fps={FPS} width={1080} height={1920} defaultProps={{ look: "B" as const, bgm: true }} />
   <Composition id="ProC" component={ProReel} durationInFrames={PRO_FRAMES} fps={FPS} width={1080} height={1920} defaultProps={{ look: "C" as const, bgm: true }} />

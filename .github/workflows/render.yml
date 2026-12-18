@@ -8,11 +8,19 @@ on:
         description: Which reel to render
         type: choice
         default: BackInReel
-        options: [BackInReel, BackInReel2, BackInReel3, BackInReel4, BenReel, ProA, ProB, ProC]
+        options: [FounderClip, SlideFacts, BackInReel, BackInReel2, BackInReel3, BackInReel4, BenReel, ProA, ProB, ProC]
       drive_footage:
-        description: "Use the newest video in Drive: BackIn Content > 03 Demo Recordings as the phone footage"
+        description: "Use the newest Drive video as footage (03 Demo Recordings; FounderClip always uses 04 Founder Clips)"
         type: boolean
         default: false
+      hook:
+        description: "FounderClip or SlideFacts: hook text on screen (blank keeps the default)"
+        type: string
+        default: ""
+      points:
+        description: "SlideFacts only: the points, split with | (blank uses slides.json)"
+        type: string
+        default: ""
       upload:
         description: Upload to the reels bucket and make a 7-day Buffer link
         type: boolean
@@ -47,7 +55,7 @@ jobs:
       - run: mv assets/public video/public
 
       - name: Sign in to Google (no key file)
-        if: inputs.drive_footage
+        if: inputs.drive_footage || inputs.reel == 'FounderClip'
         id: google
         uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
         with:
@@ -57,12 +65,13 @@ jobs:
           access_token_scopes: https://www.googleapis.com/auth/drive.readonly
 
       - name: Pull footage from Drive
-        if: inputs.drive_footage
+        if: inputs.drive_footage || inputs.reel == 'FounderClip'
         env:
           TOKEN: ${{ steps.google.outputs.access_token }}
+          FOLDER: ${{ inputs.reel == 'FounderClip' && '04 Founder Clips' || '03 Demo Recordings' }}
         run: |
           api=https://www.googleapis.com/drive/v3/files
-          q=$(jq -rn '"name contains \"03 Demo Recordings\" and mimeType = \"application/vnd.google-apps.folder\" and trashed = false" | @uri')
+          q=$(jq -rn --arg n "$FOLDER" '"name contains \"" + $n + "\" and mimeType = \"application/vnd.google-apps.folder\" and trashed = false" | @uri')
           folder=$(curl -sf -H "Authorization: Bearer $TOKEN" "$api?q=$q&fields=files(id)" | jq -r '.files[0].id // empty')
           [ -n "$folder" ] || { echo "::error::Drive folder not found"; exit 1; }
           q=$(jq -rn --arg f "$folder" '"\"" + $f + "\" in parents and mimeType contains \"video/\" and trashed = false" | @uri')
@@ -70,6 +79,24 @@ jobs:
           [ -n "$id" ] || { echo "::error::No video in that Drive folder"; exit 1; }
           curl -sfL -H "Authorization: Bearer $TOKEN" "$api/$id?alt=media" -o video/public/footage.mp4
           echo "Drive footage downloaded ($(stat -c %s video/public/footage.mp4) bytes)"
+
+      - name: Captions with faster-whisper (FounderClip)
+        if: inputs.reel == 'FounderClip'
+        run: |
+          python3 -m venv /tmp/whisper
+          /tmp/whisper/bin/pip install --quiet --disable-pip-version-check faster-whisper==1.2.1
+          /tmp/whisper/bin/python scripts/transcribe.py video/public/footage.mp4 video/src/founder.json
+
+      - name: Text for the reel
+        env:
+          HOOK: ${{ inputs.hook }}
+          POINTS: ${{ inputs.points }}
+        run: |
+          jq -n --arg h "$HOOK" --arg p "$POINTS" '
+            {}
+            + (if ($h | gsub("^\\s+|\\s+$"; "")) != "" then {hook: ($h | gsub("^\\s+|\\s+$"; ""))} else {} end)
+            + ([$p | split("|")[] | gsub("^\\s+|\\s+$"; "") | select(. != "")] as $pts
+               | if ($pts | length) > 0 then {slides: $pts} else {} end)' > video/props.json
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -83,7 +110,7 @@ jobs:
 
       - name: Render
         working-directory: video
-        run: npx remotion render src/index.ts "${{ inputs.reel }}" "out/${{ inputs.reel }}.mp4" --codec h264 --crf 18
+        run: npx remotion render src/index.ts "${{ inputs.reel }}" "out/${{ inputs.reel }}.mp4" --codec h264 --crf 18 --props=props.json
 
       - name: Upload through the R2 free-tier guard
         if: inputs.upload
